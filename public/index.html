@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <title>Crossword</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261128d">
-  <script src="js/theme.js?v=20261128d"></script>
+  <link rel="stylesheet" href="styles.css?v=20261129b">
+  <script src="js/theme.js?v=20261129b"></script>
 </head>
 <body data-view="library">
   <header class="topbar">
@@ -52,11 +52,23 @@
       </div>
       <div id="lib-list" class="lib-list"></div>
       <div id="lib-menu" class="pop-menu" role="menu" hidden>
+        <button type="button" role="menuitem" data-lib-act="select">Select</button>
         <button type="button" role="menuitem" data-lib-act="share">Share link…</button>
         <button type="button" role="menuitem" data-lib-act="download">Download .ipuz</button>
+        <button type="button" role="menuitem" data-lib-act="archive">Archive</button>
+        <button type="button" role="menuitem" data-lib-act="unarchive" hidden>Restore from archive</button>
         <button type="button" role="menuitem" data-lib-act="to-completed" hidden>Move to Completed</button>
         <button type="button" role="menuitem" data-lib-act="from-completed" hidden>Move back to puzzles</button>
         <button type="button" role="menuitem" data-lib-act="delete" class="danger">Delete…</button>
+      </div>
+      <div id="lib-selbar" class="lib-selbar" hidden>
+        <div class="lib-selbar-in">
+          <span id="lib-selcount" class="lib-selcount" role="status"></span>
+          <button type="button" class="btn ghost" id="lib-selall">Select all</button>
+          <button type="button" class="btn" id="lib-selarchive" disabled>Archive</button>
+          <button type="button" class="btn danger-btn" id="lib-seldelete" disabled>Delete…</button>
+          <button type="button" class="btn primary" id="lib-seldone">Done</button>
+        </div>
       </div>
       <div id="lib-empty" class="lib-empty">
         <p class="lib-empty-title">No puzzles yet</p>
@@ -346,6 +358,6 @@
   <div class="drop-hint">Drop .ipuz files to import</div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261128d"></script>
+  <script type="module" src="js/app.js?v=20261129b"></script>
 </body>
 </html>

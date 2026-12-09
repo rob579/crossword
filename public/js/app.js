@@ -1,9 +1,9 @@
-import { parseIpuz, clueHtml, parseEnumeration, editGrid, editCircles, editInfo, formatPuzzleDate, puzzleDateToIso, isoToPuzzleDate } from './ipuz.js?v=20261128d';
-import { createShare, fetchShare, local, puzzleId, syncAll, pullProgress, pushProgress, deleteRemote, uploadPuzzle, onSyncStatus, testToken, checkSession, signOutRemote, filledCount } from './store.js?v=20261128d';
-import { createAnagrammer } from './anagram.js?v=20261128d';
-import { renderProgressImage } from './progress-image.js?v=20261128d';
-import { lookup, answerPhrase, wiktionaryUrl, googleUrl } from './define.js?v=20261128d';
-import { driveConfigured, driveFolder, driveLast, driveSeen, folderIdFrom, listFolder, fetchFileText } from './drive.js?v=20261128d';
+import { parseIpuz, clueHtml, parseEnumeration, editGrid, editCircles, editInfo, formatPuzzleDate, puzzleDateToIso, isoToPuzzleDate } from './ipuz.js?v=20261129b';
+import { createShare, fetchShare, local, puzzleId, syncAll, pullProgress, pushProgress, deleteRemote, uploadPuzzle, onSyncStatus, testToken, checkSession, signOutRemote, filledCount } from './store.js?v=20261129b';
+import { createAnagrammer } from './anagram.js?v=20261129b';
+import { renderProgressImage } from './progress-image.js?v=20261129b';
+import { lookup, answerPhrase, wiktionaryUrl, googleUrl } from './define.js?v=20261129b';
+import { driveConfigured, driveFolder, driveLast, driveSeen, folderIdFrom, listFolder, fetchFileText } from './drive.js?v=20261129b';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -32,11 +32,15 @@ function openCellCount(model) { return model.cells.filter(c => !c.block && !c.vo
 const libPref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const setLibPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
+// multi-select mode: tap cards to pick them, then archive or delete the lot
+let selecting = false;
+const selected = new Set();
+
 function libCard(p) {
   const meta = p.meta || {};
   const card = document.createElement('div');
   card.className = 'lib-card';
-  card.innerHTML = `
+  card.innerHTML = `${selecting ? '<span class="lib-check" aria-hidden="true"></span>' : ''}
       <button class="lib-open" data-id="${p.id}">
         <span class="lib-title"></span>
         <span class="lib-meta"></span>
@@ -44,6 +48,10 @@ function libCard(p) {
         <span class="lib-pct">${p.solved ? 'Solved ✓' : p.complete ? (puzzleInfo(p).hasSolution ? 'Not quite right' : 'Complete') : p.pct ? p.pct + '% filled' : 'Not started'}</span>
       </button>
       <button class="lib-more icon-btn" data-more="${p.id}" aria-label="More options" title="Share or delete">⋯</button>`;
+  if (selecting) {
+    card.classList.add('selecting');
+    card.classList.toggle('selected', selected.has(p.id));
+  }
   $('.lib-title', card).textContent = meta.title || 'Untitled';
   $('.lib-meta', card).textContent = libraryLine(p);
   // full grid: green = right, purple = no answers to check against, red = doesn't match the answers
@@ -94,21 +102,31 @@ function renderLibrary() {
   $('#lib-empty').hidden = all.length > 0;
   $('#lib-tools').hidden = all.length < 2;
   list.innerHTML = '';
-  // Completed = solved, or full with no answers to check, or full-but-wrong that you moved there yourself
-  const done = all.filter(p => p.solved || (p.complete && (!puzzleInfo(p).hasSolution || movedToCompleted(p.id))));
-  addCards(list, all.filter(p => !done.includes(p)), sort);
-  if (done.length) {
-    const sec = document.createElement('details');
-    sec.className = 'lib-done';
-    sec.open = libPref('cw.libDoneOpen', '0') === '1';
-    sec.innerHTML = `<summary>Completed <span class="lib-done-n">${done.length}</span></summary>`;
-    sec.addEventListener('toggle', () => setLibPref('cw.libDoneOpen', sec.open ? '1' : '0'));
-    const inner = document.createElement('div');
-    inner.className = 'lib-list';
-    addCards(inner, done, sort);
-    sec.appendChild(inner);
-    list.appendChild(sec);
-  }
+  for (const id of [...selected]) if (!all.some(p => p.id === id)) selected.delete(id); // deleted elsewhere
+  if (selecting && !all.length) selecting = false;
+  // Completed always wins: a completed puzzle is shown there whatever its archive flag says.
+  // Archive = puzzles you archived by hand that aren't complete.
+  const done = all.filter(isDone);
+  const arch = all.filter(p => isArchived(p.id) && !done.includes(p));
+  addCards(list, all.filter(p => !done.includes(p) && !arch.includes(p)), sort);
+  libSection(list, 'Archive', 'cw.libArchiveOpen', arch, sort, 'lib-archive');
+  libSection(list, 'Completed', 'cw.libDoneOpen', done, sort);
+  updateSelBar();
+}
+// a collapsible section (hidden when empty); open state is remembered, except while selecting
+// (every section is shown open so nothing you might want to pick is out of sight)
+function libSection(list, title, prefKey, items, sort, extraClass = '') {
+  if (!items.length) return;
+  const sec = document.createElement('details');
+  sec.className = `lib-done ${extraClass}`.trim();
+  sec.open = selecting || libPref(prefKey, '0') === '1';
+  sec.innerHTML = `<summary>${title} <span class="lib-done-n">${items.length}</span></summary>`;
+  sec.addEventListener('toggle', () => { if (!selecting) setLibPref(prefKey, sec.open ? '1' : '0'); });
+  const inner = document.createElement('div');
+  inner.className = 'lib-list';
+  addCards(inner, items, sort);
+  sec.appendChild(inner);
+  list.appendChild(sec);
 }
 $('#lib-sort').addEventListener('change', e => { setLibPref('cw.libSort', e.target.value); renderLibrary(); });
 
@@ -134,6 +152,17 @@ function isSolved(p) {
   const cells = local.getProgress(p.id).cells || {};
   return sol.every((s, i) => !s || (cells[i]?.v || '') === s);
 }
+// Completed = solved, or full with no answers to check, or full-but-wrong that you moved there yourself.
+// (needs p.complete and p.solved, as set up in renderLibrary or libStatus)
+const isDone = p => !!(p && (p.solved || (p.complete && (!puzzleInfo(p).hasSolution || movedToCompleted(p.id)))));
+function libStatus(id) {
+  const rec = local.getPuzzle(id);
+  if (!rec) return null;
+  const p = { id, ...rec };
+  p.complete = filledCount(local.getProgress(id)) >= (rec.meta?.cells || Infinity);
+  p.solved = isSolved(p);
+  return p;
+}
 // "DS (Herald Sun) · Fri, 23 Oct 2026 · 15×15"
 function libraryLine(rec) {
   const { author, publisher, date } = puzzleInfo(rec), meta = rec.meta || {};
@@ -142,6 +171,16 @@ function libraryLine(rec) {
 }
 
 $('#lib-list').addEventListener('click', e => {
+  if (selecting) { // tapping a card picks or un-picks it; nothing opens
+    const card = e.target.closest('.lib-card');
+    const id = card?.querySelector('[data-id]')?.dataset.id;
+    if (id) {
+      if (selected.has(id)) selected.delete(id); else selected.add(id);
+      card.classList.toggle('selected', selected.has(id));
+      updateSelBar();
+    }
+    return;
+  }
   const more = e.target.closest('[data-more]');
   if (more) {
     const r = more.getBoundingClientRect();
@@ -169,15 +208,65 @@ function downloadIpuz(id) {
 // ---- per-puzzle menu in the library: ⋯ button, long press, or right-click ----
 let libMenuFor = null;
 const movedToCompleted = id => !!local.getProgress(id).flags?.completed?.on;
-function setMovedToCompleted(id, on) {
+const isArchived = id => !!local.getProgress(id).flags?.archived?.on;
+// per-puzzle flags ride along with progress, so they sync like it (newest change wins)
+function setFlag(id, name, on) {
   const p = local.getProgress(id);
   const t = Date.now();
-  p.flags = { ...(p.flags || {}), completed: { on, t } };
+  p.flags = { ...(p.flags || {}), [name]: { on, t } };
   p.updatedAt = t;
   local.putProgress(id, p);
   local.markDirty(id);
-  pushProgress(id, { total: p.total });
+  pushProgress(id, { total: p.total || local.getPuzzle(id)?.meta?.cells || 0 });
 }
+const setMovedToCompleted = (id, on) => setFlag(id, 'completed', on);
+
+// ---- multi-select ----
+function updateSelBar() {
+  document.body.classList.toggle('lib-selecting', selecting);
+  $('#lib-selbar').hidden = !selecting;
+  if (!selecting) return;
+  const ids = [...selected], n = ids.length, total = Object.keys(local.puzzles()).length;
+  $('#lib-selcount').textContent = n ? `${n} selected` : 'Tap puzzles to select them';
+  $('#lib-selall').textContent = n && n === total ? 'Select none' : 'Select all';
+  const open = ids.filter(id => !isDone(libStatus(id))); // completed puzzles can't be archived
+  $('#lib-selarchive').textContent = open.length && open.every(isArchived) ? 'Restore' : 'Archive';
+  $('#lib-selarchive').disabled = !open.length;
+  $('#lib-seldelete').disabled = !n;
+}
+function setSelecting(on, firstId) {
+  selecting = on;
+  selected.clear();
+  if (on && firstId) selected.add(firstId);
+  renderLibrary();
+}
+$('#lib-seldone').addEventListener('click', () => setSelecting(false));
+$('#lib-selall').addEventListener('click', () => {
+  const ids = Object.keys(local.puzzles());
+  if (selected.size === ids.length) selected.clear(); else ids.forEach(id => selected.add(id));
+  renderLibrary();
+});
+$('#lib-selarchive').addEventListener('click', () => {
+  const ids = [...selected].filter(id => local.getPuzzle(id));
+  const open = ids.filter(id => !isDone(libStatus(id))); // completed puzzles can't be archived
+  if (!open.length) return;
+  const on = !open.every(isArchived); // all already archived -> restore them; otherwise archive
+  const todo = open.filter(id => isArchived(id) !== on);
+  todo.forEach(id => setFlag(id, 'archived', on));
+  const skipped = ids.length - open.length;
+  setSelecting(false);
+  toast(`${on ? 'Archived' : 'Restored'} ${todo.length} puzzle${todo.length === 1 ? '' : 's'}`
+    + (on && skipped ? ` (${skipped} completed ${skipped === 1 ? 'puzzle was' : 'puzzles were'} left alone)` : ''));
+});
+$('#lib-seldelete').addEventListener('click', () => {
+  const ids = [...selected].filter(id => local.getPuzzle(id));
+  if (!ids.length) return;
+  const what = ids.length === 1 ? `"${local.getPuzzle(ids[0]).meta?.title || 'this puzzle'}"` : `${ids.length} puzzles`;
+  if (!confirm(`Delete ${what} and ${ids.length === 1 ? 'its' : 'their'} progress from all your devices?`)) return;
+  for (const id of ids) { local.deletePuzzle(id); deleteRemote(id); }
+  setSelecting(false);
+  toast(`Deleted ${ids.length} puzzle${ids.length === 1 ? '' : 's'}`);
+});
 // a full grid that doesn't match its answers ("Not quite right")
 function notQuiteRight(id) {
   const rec = local.getPuzzle(id);
@@ -189,6 +278,9 @@ function openLibMenu(id, x, y) {
   const m = $('#lib-menu');
   libMenuFor = id;
   const nq = notQuiteRight(id), moved = movedToCompleted(id);
+  const done = isDone(libStatus(id)), arch = isArchived(id) && !done; // arch = shown in the Archive section
+  $('[data-lib-act="archive"]').hidden = done || arch;                 // completed puzzles can't be archived
+  $('[data-lib-act="unarchive"]').hidden = !arch;
   $('[data-lib-act="to-completed"]').hidden = !nq || moved;
   $('[data-lib-act="from-completed"]').hidden = !nq || !moved;
   m.hidden = false;
@@ -207,6 +299,12 @@ $('#lib-menu').addEventListener('click', e => {
   const id = libMenuFor;
   closeLibMenu();
   if (!act || !id) return;
+  if (act === 'select') setSelecting(true, id);
+  if (act === 'archive' || act === 'unarchive') {
+    setFlag(id, 'archived', act === 'archive');
+    renderLibrary();
+    toast(act === 'archive' ? 'Archived' : 'Restored from archive');
+  }
   if (act === 'share') sharePuzzle(id);
   if (act === 'download') downloadIpuz(id);
   if (act === 'to-completed' || act === 'from-completed') {
@@ -224,7 +322,10 @@ $('#lib-menu').addEventListener('click', e => {
   }
 });
 document.addEventListener('pointerdown', e => { if (libMenuFor && !e.target.closest('#lib-menu, [data-more]')) closeLibMenu(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && libMenuFor) closeLibMenu(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (libMenuFor) closeLibMenu(); else if (selecting) setSelecting(false);
+});
 addEventListener('scroll', () => libMenuFor && closeLibMenu(), true);
 addEventListener('resize', () => libMenuFor && closeLibMenu());
 
@@ -236,7 +337,7 @@ addEventListener('resize', () => libMenuFor && closeLibMenu());
   list.addEventListener('pointerdown', e => {
     fired = null; // any new press starts afresh
     const card = e.target.closest('.lib-open');
-    if (!card || e.button > 0) return;
+    if (selecting || !card || e.button > 0) return;
     start = { x: e.clientX, y: e.clientY };
     card.classList.add('pressing');
     timer = setTimeout(() => {
@@ -251,7 +352,7 @@ addEventListener('resize', () => libMenuFor && closeLibMenu());
     const card = e.target.closest('.lib-open');
     if (!card) return;
     e.preventDefault();
-    if (!fired) openLibMenu(card.dataset.id, e.clientX + 60, e.clientY);
+    if (!fired && !selecting) openLibMenu(card.dataset.id, e.clientX + 60, e.clientY);
   });
   // the click that may follow a long press (same card, straight away) shouldn't open the puzzle;
   // anything else, like the ⋯ on another card, works as normal
@@ -386,6 +487,12 @@ function openPuzzle(id) {
   for (const dir of ['across', 'down']) for (const cl of model.clues[dir]) if (cl.entryIds[0] && !entryClue[cl.entryIds[0]]) entryClue[cl.entryIds[0]] = cl;
   for (const dir of ['across', 'down']) for (const cl of model.clues[dir]) for (const eid of cl.entryIds) if (!entryClue[eid]) entryClue[eid] = cl;
 
+  // opening an archived puzzle takes it out of the archive (before its progress is loaded, so a later save keeps that)
+  if (isArchived(id)) {
+    const inArchive = !isDone(libStatus(id)); // a leftover flag on a completed puzzle is cleared quietly
+    setFlag(id, 'archived', false);
+    if (inArchive) toast('Moved out of the archive');
+  }
   const progress = local.getProgress(id);
   const total = openCellCount(model);
   cur = { id, raw: rec.raw, editing: null, model, progress, total, wrong: new Set(), entryClue, cellEls: [], wasFull: false, sel: null };
@@ -1775,6 +1882,7 @@ function showView(name) {
 }
 
 function route() {
+  selecting = false; selected.clear(); // a new screen starts with normal (not select) mode
   const signedIn = location.hash.match(/^#\/signed-in(?:\/(.*))?$/);
   if (signedIn) { closePuzzle(); renderLibrary(); showView('library'); completeSignIn(signedIn[1] && decodeURIComponent(signedIn[1])); return; }
   const share = location.hash.match(/^#\/s\/([A-Za-z0-9_-]+)/);

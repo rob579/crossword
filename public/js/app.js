@@ -1,9 +1,9 @@
-import { parseIpuz, clueHtml, parseEnumeration, editGrid, editCircles, editInfo, formatPuzzleDate, puzzleDateToIso, isoToPuzzleDate } from './ipuz.js?v=20261129b';
-import { createShare, fetchShare, local, puzzleId, syncAll, pullProgress, pushProgress, deleteRemote, uploadPuzzle, onSyncStatus, testToken, checkSession, signOutRemote, filledCount } from './store.js?v=20261129b';
-import { createAnagrammer } from './anagram.js?v=20261129b';
-import { renderProgressImage } from './progress-image.js?v=20261129b';
-import { lookup, answerPhrase, wiktionaryUrl, googleUrl } from './define.js?v=20261129b';
-import { driveConfigured, driveFolder, driveLast, driveSeen, folderIdFrom, listFolder, fetchFileText } from './drive.js?v=20261129b';
+import { parseIpuz, clueHtml, parseEnumeration, editGrid, editCircles, editInfo, formatPuzzleDate, puzzleDateToIso, isoToPuzzleDate } from './ipuz.js?v=20261214a';
+import { createShare, fetchShare, local, puzzleId, syncAll, pullProgress, pushProgress, deleteRemote, uploadPuzzle, onSyncStatus, testToken, checkSession, signOutRemote, filledCount } from './store.js?v=20261214a';
+import { createAnagrammer } from './anagram.js?v=20261214a';
+import { renderProgressImage } from './progress-image.js?v=20261214a';
+import { lookup, answerPhrase, wiktionaryUrl, googleUrl } from './define.js?v=20261214a';
+import { driveConfigured, driveFolder, driveLast, driveSeen, folderIdFrom, listFolder, fetchFileText } from './drive.js?v=20261214a';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -66,7 +66,11 @@ function addCards(box, items, sort) {
   const [key, dir] = sort.split('-');
   const flip = dir === 'asc' ? -1 : 1;
   if (key === 'progress') items.sort((a, b) => flip * (b.pct - a.pct) || recent(a, b));
-  else if (key === 'date') {
+  else if (key === 'title') {
+    // A to Z (or Z to A), ignoring case and treating numbers as numbers: "Quick 9" before "Quick 10"
+    const t = p => String(p.meta?.title || 'Untitled');
+    items.sort((a, b) => -flip * t(a).localeCompare(t(b), undefined, { numeric: true, sensitivity: 'base' }) || recent(a, b));
+  } else if (key === 'date') {
     // dated puzzles in the chosen order; undated ones always last
     items.sort((a, b) => (!a.iso - !b.iso) || flip * (b.iso || '').localeCompare(a.iso || '') || recent(a, b));
   } else items.sort(recent);
